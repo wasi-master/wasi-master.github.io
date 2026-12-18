@@ -75,6 +75,7 @@ jobs:
             cards=$(jq -r '.summary.cards // "n/a"' updater_output.json)
             updated=$(jq -r '.summary.updated // "n/a"' updater_output.json)
             text_updated=$(jq -r '.summary.text_updated // "n/a"' updater_output.json)
+            journey_updated=$(jq -r '.summary.journey_updated // "n/a"' updater_output.json)
             untouched=$(jq -r '.summary.untouched // "n/a"' updater_output.json)
             failed=$(jq -r '.summary.failed // "n/a"' updater_output.json)
             html_changed=$(jq -r '.summary.html_changed // "n/a"' updater_output.json)
@@ -84,6 +85,7 @@ jobs:
               echo "- cards: $cards"
               echo "- updated: $updated"
               echo "- text_updated: $text_updated"
+              echo "- journey_updated: $journey_updated"
               echo "- untouched: $untouched"
               echo "- failed: $failed"
               echo "- html_changed: $html_changed"

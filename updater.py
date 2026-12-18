@@ -397,6 +397,96 @@ def update_contrib_section(soup, session: requests.Session) -> tuple[int, list[s
     return updates, failures
 
 
+def format_floored_stars(value: int) -> str:
+    """Round down to a friendly figure for prose, e.g. 4792 -> "4,700+"."""
+    if value < 100:
+        return str(value)
+    return f"{(value // 100) * 100:,}+"
+
+
+def update_journey_section(
+    soup,
+    github_cache: dict,
+    pypi_cache: dict,
+    session: requests.Session,
+) -> tuple[int, list[str]]:
+    """Refresh live numbers inside the Journey section's prose.
+
+    Numbers are marked up as spans, for example:
+      <span data-live="stars" data-repo="owner/name">4,700+</span>
+      <span data-live="downloads-total" data-pkg="rich-rst">901M+</span>
+      <span data-live="downloads-month" data-pkg="rich-rst">133M+</span>
+
+    Star and all-time download figures only move upward, like the other
+    sections. Monthly downloads follow the latest fetch in either direction,
+    so the sentence never overstates a figure that has fallen.
+    """
+    updates = 0
+    failures: list[str] = []
+    section = soup.select_one("#journey")
+    if section is None:
+        return updates, failures
+
+    month_cache: dict[str, tuple[int | None, str | None]] = {}
+
+    for span in section.select("[data-live]"):
+        kind = (span.get("data-live") or "").strip()
+        current = extract_count(span.get_text(" ", strip=True)) or 0
+        new_text = None
+
+        if kind == "stars":
+            repo = (span.get("data-repo") or "").strip()
+            if not repo:
+                continue
+            if repo not in github_cache:
+                github_cache[repo] = fetch_github_stars_forks(session, repo)
+            result, error = github_cache[repo]
+            if result is None:
+                failures.append(f"{repo} (journey stars): {error}")
+                continue
+            floored = (result[0] // 100) * 100 if result[0] >= 100 else result[0]
+            if floored > current:
+                new_text = format_floored_stars(result[0])
+
+        elif kind == "downloads-total":
+            package = (span.get("data-pkg") or "").strip()
+            if not package:
+                continue
+            if package not in pypi_cache:
+                pypi_cache[package] = fetch_pepy_downloads(session, package)
+            downloads, error = pypi_cache[package]
+            if downloads is None:
+                failures.append(f"{package} (journey total downloads): {error}")
+                continue
+            formatted = format_count(downloads)
+            if (extract_count(formatted) or 0) > current:
+                new_text = formatted
+
+        elif kind == "downloads-month":
+            package = (span.get("data-pkg") or "").strip()
+            if not package:
+                continue
+            if package not in month_cache:
+                month_cache[package] = fetch_pypistats_last_month(session, package)
+            downloads, error = month_cache[package]
+            if downloads is None:
+                failures.append(f"{package} (journey monthly downloads): {error}")
+                continue
+            formatted = format_count(downloads)
+            if formatted != span.get_text(strip=True):
+                new_text = formatted
+
+        else:
+            failures.append(f"Unknown journey data-live kind: {kind!r}")
+            continue
+
+        if new_text is not None and new_text != span.get_text(strip=True):
+            span.string = new_text
+            updates += 1
+
+    return updates, failures
+
+
 def update_impact_section(soup, pypi_cache: dict, session: requests.Session) -> tuple[int, list[str]]:
     """Update the Impact section's aggregate numbers.
 
@@ -770,8 +860,19 @@ def update_index(index_path: Path, no_concurrency: bool = False) -> dict[str, in
         failed += len(contrib_failures)
         fail_messages.extend(contrib_failures)
 
+    journey_updated, journey_failures = update_journey_section(soup, github_cache, pypi_cache, session)
+    if journey_failures:
+        failed += len(journey_failures)
+        fail_messages.extend(journey_failures)
+
     html_after = str(soup)
-    changed = (updated > 0) or (text_updated > 0) or (impact_updated > 0) or (contrib_updated > 0)
+    changed = (
+        (updated > 0)
+        or (text_updated > 0)
+        or (impact_updated > 0)
+        or (contrib_updated > 0)
+        or (journey_updated > 0)
+    )
     if changed:
         index_path.write_text(html_after, encoding="utf-8")
 
@@ -781,6 +882,7 @@ def update_index(index_path: Path, no_concurrency: bool = False) -> dict[str, in
         "text_updated": text_updated,
         "impact_updated": impact_updated,
         "contrib_updated": contrib_updated,
+        "journey_updated": journey_updated,
         "untouched": untouched,
         "failed": failed,
         "fail_messages": fail_messages,
@@ -804,6 +906,7 @@ def main() -> None:
                 "text_updated": result["text_updated"],
                 "impact_updated": result["impact_updated"],
                 "contrib_updated": result["contrib_updated"],
+                "journey_updated": result["journey_updated"],
                 "untouched": result["untouched"],
                 "failed": result["failed"],
                 "html_changed": result["html_changed"],
@@ -819,6 +922,7 @@ def main() -> None:
             f"text_updated={result['text_updated']}, "
             f"impact_updated={result['impact_updated']}, "
             f"contrib_updated={result['contrib_updated']}, "
+            f"journey_updated={result['journey_updated']}, "
             f"untouched={result['untouched']}, "
             f"failed={result['failed']}, "
             f"html_changed={result['html_changed']}"

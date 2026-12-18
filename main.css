@@ -298,6 +298,9 @@ header {
 
 main {
     padding-inline: clamp(0.75rem, 3vw, 1.5rem);
+    /* AOS fade-left/right elements start translated off-screen; stop them widening the page */
+    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 ::selection {

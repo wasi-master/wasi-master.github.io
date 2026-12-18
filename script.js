@@ -520,6 +520,50 @@ document.querySelector(".skip-link")?.addEventListener("click", () => {
     }
 });
 
+// Scroll-animation directions, worked out from where each element sits so the
+// HTML never has to be hand-ordered. Project cards slide in from their own edge
+// of the grid: the first row drops down, the last row rises up, the left
+// column comes from the left, the right column from the right. Journey items
+// alternate sides, so they alternate direction to match.
+const applyCardAnimationDirections = () => {
+    const grid = document.querySelector("#projects .cards");
+    if (!grid) return;
+
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+
+    grid.querySelectorAll(".cards-section__wrapper").forEach((wrapper) => {
+        // Cards the tag filter has taken over no longer animate; leave them be.
+        const cards = Array.from(wrapper.querySelectorAll(":scope > .card-wrapper"));
+        const lastRow = Math.floor((cards.length - 1) / columns);
+
+        cards.forEach((card, index) => {
+            if (!card.hasAttribute("data-aos")) return;
+
+            const row = Math.floor(index / columns);
+            const column = index % columns;
+            let vertical = "";
+            if (row === 0) vertical = "down";
+            else if (row === lastRow) vertical = "up";
+
+            let horizontal = "";
+            if (columns > 1 && column === 0) horizontal = "right";
+            else if (columns > 1 && column === columns - 1) horizontal = "left";
+
+            if (!vertical && !horizontal) vertical = row % 2 ? "down" : "up";
+
+            card.setAttribute("data-aos", ["fade", vertical, horizontal].filter(Boolean).join("-"));
+        });
+    });
+
+    document.querySelectorAll("#journey .journey-item").forEach((item, index) => {
+        item.setAttribute("data-aos", index % 2 ? "fade-left" : "fade-right");
+    });
+};
+
+applyCardAnimationDirections();
+// The grid switches between two and three columns at 1200px.
+window.matchMedia("(min-width: 1200px)").addEventListener("change", applyCardAnimationDirections);
+
 // Collapsible Other Projects Section
 const otherProjectsToggle = document.querySelector(".other-projects-toggle");
 const otherProjectsWrapper = document.getElementById("other-projects-wrapper");
